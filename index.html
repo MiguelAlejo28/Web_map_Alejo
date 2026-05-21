@@ -1,0 +1,959 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta http-equiv="X-UA-Compatible" content="IE=edge">
+        <meta name="viewport" content="initial-scale=1,user-scalable=no,maximum-scale=1,width=device-width">
+        <meta name="mobile-web-app-capable" content="yes">
+        <meta name="apple-mobile-web-app-capable" content="yes">
+        <link rel="stylesheet" href="css/leaflet.css">
+        <link rel="stylesheet" href="css/L.Control.Layers.Tree.css">
+        <link rel="stylesheet" href="css/L.Control.Locate.min.css">
+        <link rel="stylesheet" href="css/qgis2web.css">
+        <link rel="stylesheet" href="css/fontawesome-all.min.css">
+        <link rel="stylesheet" href="css/leaflet.photon.css">
+        <link rel="stylesheet" href="css/leaflet-measure.css">
+        <style>
+        #map {
+            width: 1666px;
+            height: 830px;
+        }
+        </style>
+        <title>Factores que provoca inundaciones en la CDMX</title>
+    </head>
+    <body>
+        <div id="map">
+        </div>
+        <script src="js/qgis2web_expressions.js"></script>
+        <script src="js/leaflet.js"></script>
+        <script src="js/L.Control.Layers.Tree.min.js"></script>
+        <script src="js/L.Control.Locate.min.js"></script>
+        <script src="js/leaflet.rotatedMarker.js"></script>
+        <script src="js/leaflet.pattern.js"></script>
+        <script src="js/leaflet-hash.js"></script>
+        <script src="js/Autolinker.min.js"></script>
+        <script src="js/rbush.min.js"></script>
+        <script src="js/labelgun.min.js"></script>
+        <script src="js/labels.js"></script>
+        <script src="js/leaflet.photon.js"></script>
+        <script src="js/leaflet-measure.js"></script>
+        <script src="data/Infraestruc_agua_potable_1.js"></script>
+        <script src="data/Infraestructurafsica_2.js"></script>
+        <script src="data/formasdelrelieve_3.js"></script>
+        <script src="data/atlas_de_riesgo_inundaciones_5.js"></script>
+        <script src="data/tiraderos_clandestinos_al_cierre_de_2017_6.js"></script>
+        <script>
+        var map = L.map('map', {
+            zoomControl:false, maxZoom:28, minZoom:1
+        }).fitBounds([[18.866685194909138,-100.01374834780978],[19.693981739313426,-98.26431691801918]]);
+        var hash = new L.Hash(map);
+        map.attributionControl.setPrefix('<a href="https://github.com/qgis2web/qgis2web" target="_blank">qgis2web</a> &middot; <a href="https://leafletjs.com" title="A JS library for interactive maps">Leaflet</a> &middot; <a href="https://qgis.org">QGIS</a>');
+        var autolinker = new Autolinker({truncate: {length: 30, location: 'smart'}});
+        // remove popup's row if "visible-with-data"
+        function removeEmptyRowsFromPopupContent(content, feature) {
+         var tempDiv = document.createElement('div');
+         tempDiv.innerHTML = content;
+         var rows = tempDiv.querySelectorAll('tr');
+         for (var i = 0; i < rows.length; i++) {
+             var td = rows[i].querySelector('td.visible-with-data');
+             var key = td ? td.id : '';
+             if (td && td.classList.contains('visible-with-data') && feature.properties[key] == null) {
+                 rows[i].parentNode.removeChild(rows[i]);
+             }
+         }
+         return tempDiv.innerHTML;
+        }
+        // modify popup if contains media
+        function addClassToPopupIfMedia(content, popup) {
+            var tempDiv = document.createElement('div');
+            tempDiv.innerHTML = content;
+            var imgTd = tempDiv.querySelector('td img');
+            if (imgTd) {
+                var src = imgTd.getAttribute('src');
+                if (/\.(jpg|jpeg|png|gif|bmp|webp|avif)$/i.test(src)) {
+                    popup._contentNode.classList.add('media');
+                    setTimeout(function() {
+                        popup.update();
+                    }, 10);
+                } else if (/\.(mp3|wav|ogg|aac)$/i.test(src)) {
+                    var audio = document.createElement('audio');
+                    audio.controls = true;
+                    audio.src = src;
+                    imgTd.parentNode.replaceChild(audio, imgTd);
+                    popup._contentNode.classList.add('media');
+                    setTimeout(function() {
+                        popup.setContent(tempDiv.innerHTML);
+                        popup.update();
+                    }, 10);
+                } else if (/\.(mp4|webm|ogg|mov)$/i.test(src)) {
+                    var video = document.createElement('video');
+                    video.controls = true;
+                    video.src = src;
+                    video.style.width = "400px";
+                    video.style.height = "300px";
+                    video.style.maxHeight = "60vh";
+                    video.style.maxWidth = "60vw";
+                    imgTd.parentNode.replaceChild(video, imgTd);
+                    popup._contentNode.classList.add('media');
+                    // Aggiorna il popup quando il video carica i metadati
+                    video.addEventListener('loadedmetadata', function() {
+                        popup.update();
+                    });
+                    setTimeout(function() {
+                        popup.setContent(tempDiv.innerHTML);
+                        popup.update();
+                    }, 10);
+                } else {
+                    popup._contentNode.classList.remove('media');
+                }
+            } else {
+                popup._contentNode.classList.remove('media');
+            }
+        }
+        var title = new L.Control({'position':'topright'});
+        title.onAdd = function (map) {
+            this._div = L.DomUtil.create('div', 'info');
+            this.update();
+            return this._div;
+        };
+        title.update = function () {
+            this._div.innerHTML = '<h2>Factores que provoca inundaciones en la CDMX</h2>';
+        };
+        title.addTo(map);
+        var abstract = new L.Control({'position':'topright'});
+        abstract.onAdd = function (map) {
+            this._div = L.DomUtil.create('div',
+            'leaflet-control abstract');
+            this._div.id = 'abstract'
+
+                abstract.show();
+                return this._div;
+            };
+            abstract.show = function () {
+                this._div.classList.remove("abstract");
+                this._div.classList.add("abstractUncollapsed");
+                this._div.innerHTML = 'Con esta recopilación de capas, se busca encontrar relaciones directas entre la cantidad de residuos generados, la topografía y la red de drenaje, para explicar el fenómeno de inundaciones a lo largo de la Ciudad de México';
+        };
+        abstract.addTo(map);
+        var zoomControl = L.control.zoom({
+            position: 'topleft'
+        }).addTo(map);
+        L.control.locate({locateOptions: {maxZoom: 19}}).addTo(map);
+        var measureControl = new L.Control.Measure({
+            position: 'topleft',
+            primaryLengthUnit: 'meters',
+            secondaryLengthUnit: 'kilometers',
+            primaryAreaUnit: 'sqmeters',
+            secondaryAreaUnit: 'hectares'
+        });
+        measureControl.addTo(map);
+        document.getElementsByClassName('leaflet-control-measure-toggle')[0].innerHTML = '';
+        document.getElementsByClassName('leaflet-control-measure-toggle')[0].className += ' fas fa-ruler';
+        var bounds_group = new L.featureGroup([]);
+        function setBounds() {
+        }
+        map.createPane('pane_GoogleHybrid_0');
+        map.getPane('pane_GoogleHybrid_0').style.zIndex = 400;
+        var layer_GoogleHybrid_0 = L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
+            pane: 'pane_GoogleHybrid_0',
+            opacity: 1.0,
+            attribution: '<a href="https://www.google.at/permissions/geoguidelines/attr-guide.html">Map data ©2015 Google</a>',
+            minZoom: 1,
+            maxZoom: 28,
+            minNativeZoom: 0,
+            maxNativeZoom: 20
+        });
+        layer_GoogleHybrid_0;
+        map.addLayer(layer_GoogleHybrid_0);
+        function pop_Infraestruc_agua_potable_1(feature, layer) {
+            var popupContent = '<table>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['cve_ent'] !== null ? autolinker.link(String(feature.properties['cve_ent']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['alcaldia'] !== null ? autolinker.link(String(feature.properties['alcaldia']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['cve_col'] !== null ? autolinker.link(String(feature.properties['cve_col']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['colonia'] !== null ? autolinker.link(String(feature.properties['colonia']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['pob_2010'] !== null ? autolinker.link(String(feature.properties['pob_2010']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['SUP_COL_M2'] !== null ? autolinker.link(String(feature.properties['SUP_COL_M2']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['PromFugas'] !== null ? autolinker.link(String(feature.properties['PromFugas']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['LongInf_m'] !== null ? autolinker.link(String(feature.properties['LongInf_m']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['m_x_hab'] !== null ? autolinker.link(String(feature.properties['m_x_hab']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['C_m_x_hab'] !== null ? autolinker.link(String(feature.properties['C_m_x_hab']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_Infraestruc_agua_potable_1_0(feature) {
+            if (feature.properties['m_x_hab'] >= 0.000000 && feature.properties['m_x_hab'] <= 0.575670 ) {
+                return {
+                pane: 'pane_Infraestruc_agua_potable_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(245,230,3,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['m_x_hab'] >= 0.575670 && feature.properties['m_x_hab'] <= 1.029808 ) {
+                return {
+                pane: 'pane_Infraestruc_agua_potable_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(200,220,240,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['m_x_hab'] >= 1.029808 && feature.properties['m_x_hab'] <= 1.347858 ) {
+                return {
+                pane: 'pane_Infraestruc_agua_potable_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(115,178,216,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['m_x_hab'] >= 1.347858 && feature.properties['m_x_hab'] <= 1.969354 ) {
+                return {
+                pane: 'pane_Infraestruc_agua_potable_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(41,121,185,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['m_x_hab'] >= 1.969354 && feature.properties['m_x_hab'] <= 139.998000 ) {
+                return {
+                pane: 'pane_Infraestruc_agua_potable_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(8,48,107,1.0)',
+                interactive: true,
+            }
+            }
+        }
+        map.createPane('pane_Infraestruc_agua_potable_1');
+        map.getPane('pane_Infraestruc_agua_potable_1').style.zIndex = 401;
+        map.getPane('pane_Infraestruc_agua_potable_1').style['mix-blend-mode'] = 'normal';
+        var layer_Infraestruc_agua_potable_1 = new L.geoJson(json_Infraestruc_agua_potable_1, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_Infraestruc_agua_potable_1',
+            layerName: 'layer_Infraestruc_agua_potable_1',
+            pane: 'pane_Infraestruc_agua_potable_1',
+            onEachFeature: pop_Infraestruc_agua_potable_1,
+            style: style_Infraestruc_agua_potable_1_0,
+        });
+        bounds_group.addLayer(layer_Infraestruc_agua_potable_1);
+        map.addLayer(layer_Infraestruc_agua_potable_1);
+        function pop_Infraestructurafsica_2(feature, layer) {
+            var popupContent = '<table>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['cve_ent'] !== null ? autolinker.link(String(feature.properties['cve_ent']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['alcaldia'] !== null ? autolinker.link(String(feature.properties['alcaldia']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['cve_col'] !== null ? autolinker.link(String(feature.properties['cve_col']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['colonia'] !== null ? autolinker.link(String(feature.properties['colonia']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['BA1_NoEqSa'] !== null ? autolinker.link(String(feature.properties['BA1_NoEqSa']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['BA1_C_NoEq'] !== null ? autolinker.link(String(feature.properties['BA1_C_NoEq']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['BA8_NoMerc'] !== null ? autolinker.link(String(feature.properties['BA8_NoMerc']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['BA8_NoLoca'] !== null ? autolinker.link(String(feature.properties['BA8_NoLoca']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['BA8_Ci_NoM'] !== null ? autolinker.link(String(feature.properties['BA8_Ci_NoM']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['BA8_Ci_Loc'] !== null ? autolinker.link(String(feature.properties['BA8_Ci_Loc']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['BA8_S_Merc'] !== null ? autolinker.link(String(feature.properties['BA8_S_Merc']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['BA8_C_Merc'] !== null ? autolinker.link(String(feature.properties['BA8_C_Merc']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['BA9_No_Gua'] !== null ? autolinker.link(String(feature.properties['BA9_No_Gua']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['BA9_C_No_G'] !== null ? autolinker.link(String(feature.properties['BA9_C_No_G']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['BA3_NoEqEd'] !== null ? autolinker.link(String(feature.properties['BA3_NoEqEd']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['BA3_DisEqB'] !== null ? autolinker.link(String(feature.properties['BA3_DisEqB']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['BA3_Ci_EqE'] !== null ? autolinker.link(String(feature.properties['BA3_Ci_EqE']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['BA3_Ci_Dis'] !== null ? autolinker.link(String(feature.properties['BA3_Ci_Dis']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['BA3_S_EqEd'] !== null ? autolinker.link(String(feature.properties['BA3_S_EqEd']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['BA3_C_EqEd'] !== null ? autolinker.link(String(feature.properties['BA3_C_EqEd']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['P_PorcElec'] !== null ? autolinker.link(String(feature.properties['P_PorcElec']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['r_ValElect'] !== null ? autolinker.link(String(feature.properties['r_ValElect']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['P_AguaPot'] !== null ? autolinker.link(String(feature.properties['P_AguaPot']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['r_Val_Dren'] !== null ? autolinker.link(String(feature.properties['r_Val_Dren']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['EPr_POB'] !== null ? autolinker.link(String(feature.properties['EPr_POB']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['r_EPr_POB'] !== null ? autolinker.link(String(feature.properties['r_EPr_POB']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['resid_ton'] !== null ? autolinker.link(String(feature.properties['resid_ton']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['r_resd_ton'] !== null ? autolinker.link(String(feature.properties['r_resd_ton']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['AlumP_sum'] !== null ? autolinker.link(String(feature.properties['AlumP_sum']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['ALUMP_mean'] !== null ? autolinker.link(String(feature.properties['ALUMP_mean']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['r_AlumP_Su'] !== null ? autolinker.link(String(feature.properties['r_AlumP_Su']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['r_AlumP_Mn'] !== null ? autolinker.link(String(feature.properties['r_AlumP_Mn']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['S_RI_6'] !== null ? autolinker.link(String(feature.properties['S_RI_6']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['C_RI_6'] !== null ? autolinker.link(String(feature.properties['C_RI_6']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['ID'] !== null ? autolinker.link(String(feature.properties['ID']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_Infraestructurafsica_2_0(feature) {
+            if (feature.properties['resid_ton'] >= 0.007280 && feature.properties['resid_ton'] <= 1.592600 ) {
+                return {
+                pane: 'pane_Infraestructurafsica_2',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(255,255,255,1.0)',
+                interactive: false,
+            }
+            }
+            if (feature.properties['resid_ton'] >= 1.592600 && feature.properties['resid_ton'] <= 3.205000 ) {
+                return {
+                pane: 'pane_Infraestructurafsica_2',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(255,191,191,1.0)',
+                interactive: false,
+            }
+            }
+            if (feature.properties['resid_ton'] >= 3.205000 && feature.properties['resid_ton'] <= 6.161400 ) {
+                return {
+                pane: 'pane_Infraestructurafsica_2',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(255,128,128,1.0)',
+                interactive: false,
+            }
+            }
+            if (feature.properties['resid_ton'] >= 6.161400 && feature.properties['resid_ton'] <= 11.892000 ) {
+                return {
+                pane: 'pane_Infraestructurafsica_2',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(255,64,64,1.0)',
+                interactive: false,
+            }
+            }
+            if (feature.properties['resid_ton'] >= 11.892000 && feature.properties['resid_ton'] <= 38.320000 ) {
+                return {
+                pane: 'pane_Infraestructurafsica_2',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(255,0,0,1.0)',
+                interactive: false,
+            }
+            }
+        }
+        map.createPane('pane_Infraestructurafsica_2');
+        map.getPane('pane_Infraestructurafsica_2').style.zIndex = 402;
+        map.getPane('pane_Infraestructurafsica_2').style['mix-blend-mode'] = 'normal';
+        var layer_Infraestructurafsica_2 = new L.geoJson(json_Infraestructurafsica_2, {
+            attribution: '',
+            interactive: false,
+            dataVar: 'json_Infraestructurafsica_2',
+            layerName: 'layer_Infraestructurafsica_2',
+            pane: 'pane_Infraestructurafsica_2',
+            onEachFeature: pop_Infraestructurafsica_2,
+            style: style_Infraestructurafsica_2_0,
+        });
+        bounds_group.addLayer(layer_Infraestructurafsica_2);
+        map.addLayer(layer_Infraestructurafsica_2);
+        function pop_formasdelrelieve_3(feature, layer) {
+            var popupContent = '<table>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['OBJECTID'] !== null ? autolinker.link(String(feature.properties['OBJECTID']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['ENTIDAD'] !== null ? autolinker.link(String(feature.properties['ENTIDAD']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['NOMBRE'] !== null ? autolinker.link(String(feature.properties['NOMBRE']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['DESCRIPCIO'] !== null ? autolinker.link(String(feature.properties['DESCRIPCIO']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_formasdelrelieve_3_0(feature) {
+            switch(String(feature.properties['NOMBRE'])) {
+                case 'Cuerpo de agua':
+                    return {
+                pane: 'pane_formasdelrelieve_3',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(100,218,224,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Llanura':
+                    return {
+                pane: 'pane_formasdelrelieve_3',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(0,119,65,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Lomerío':
+                    return {
+                pane: 'pane_formasdelrelieve_3',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(255,249,0,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Meseta':
+                    return {
+                pane: 'pane_formasdelrelieve_3',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(22,217,32,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Sierra':
+                    return {
+                pane: 'pane_formasdelrelieve_3',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(254,148,0,1.0)',
+                interactive: true,
+            }
+                    break;
+            }
+        }
+        map.createPane('pane_formasdelrelieve_3');
+        map.getPane('pane_formasdelrelieve_3').style.zIndex = 403;
+        map.getPane('pane_formasdelrelieve_3').style['mix-blend-mode'] = 'normal';
+        var layer_formasdelrelieve_3 = new L.geoJson(json_formasdelrelieve_3, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_formasdelrelieve_3',
+            layerName: 'layer_formasdelrelieve_3',
+            pane: 'pane_formasdelrelieve_3',
+            onEachFeature: pop_formasdelrelieve_3,
+            style: style_formasdelrelieve_3_0,
+        });
+        bounds_group.addLayer(layer_formasdelrelieve_3);
+        map.addLayer(layer_formasdelrelieve_3);
+        map.createPane('pane_CDMX_Hill_4');
+        map.getPane('pane_CDMX_Hill_4').style.zIndex = 404;
+        var img_CDMX_Hill_4 = 'data/CDMX_Hill_4.png';
+        var img_bounds_CDMX_Hill_4 = [[19.047962372094496,-99.36551433045227],[19.592755252401012,-98.94027985043896]];
+        var layer_CDMX_Hill_4 = new L.imageOverlay(img_CDMX_Hill_4,
+                                              img_bounds_CDMX_Hill_4,
+                                              {pane: 'pane_CDMX_Hill_4'});
+        bounds_group.addLayer(layer_CDMX_Hill_4);
+        map.addLayer(layer_CDMX_Hill_4);
+        function pop_atlas_de_riesgo_inundaciones_5(feature, layer) {
+            var popupContent = '<table>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['_id'] !== null ? autolinker.link(String(feature.properties['_id']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['id'] !== null ? autolinker.link(String(feature.properties['id']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['g_pnt_2'] !== null ? autolinker.link(String(feature.properties['g_pnt_2']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['geo_shp'] !== null ? autolinker.link(String(feature.properties['geo_shp']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['fenomen'] !== null ? autolinker.link(String(feature.properties['fenomen']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['taxonom'] !== null ? autolinker.link(String(feature.properties['taxonom']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['r_p_v_e'] !== null ? autolinker.link(String(feature.properties['r_p_v_e']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['intnsdd'] !== null ? autolinker.link(String(feature.properties['intnsdd']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['descrpc'] !== null ? autolinker.link(String(feature.properties['descrpc']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['fuente'] !== null ? autolinker.link(String(feature.properties['fuente']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['cvegeo'] !== null ? autolinker.link(String(feature.properties['cvegeo']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['alcaldi'] !== null ? autolinker.link(String(feature.properties['alcaldi']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['entidad'] !== null ? autolinker.link(String(feature.properties['entidad']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['area_m2'] !== null ? autolinker.link(String(feature.properties['area_m2']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['perim_m'] !== null ? autolinker.link(String(feature.properties['perim_m']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['perd_rt'] !== null ? autolinker.link(String(feature.properties['perd_rt']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['intens_n'] !== null ? autolinker.link(String(feature.properties['intens_n']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['intns_nm'] !== null ? autolinker.link(String(feature.properties['intns_nm']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['int2'] !== null ? autolinker.link(String(feature.properties['int2']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_atlas_de_riesgo_inundaciones_5_0(feature) {
+            switch(String(feature.properties['intnsdd'])) {
+                case 'Alto':
+                    return {
+                pane: 'pane_atlas_de_riesgo_inundaciones_5',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(255,128,19,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Bajo':
+                    return {
+                pane: 'pane_atlas_de_riesgo_inundaciones_5',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(0,255,228,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Medio':
+                    return {
+                pane: 'pane_atlas_de_riesgo_inundaciones_5',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(112,255,0,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Muy Alto':
+                    return {
+                pane: 'pane_atlas_de_riesgo_inundaciones_5',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(255,19,0,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Muy Bajo':
+                    return {
+                pane: 'pane_atlas_de_riesgo_inundaciones_5',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(255,255,255,1.0)',
+                interactive: true,
+            }
+                    break;
+            }
+        }
+        map.createPane('pane_atlas_de_riesgo_inundaciones_5');
+        map.getPane('pane_atlas_de_riesgo_inundaciones_5').style.zIndex = 405;
+        map.getPane('pane_atlas_de_riesgo_inundaciones_5').style['mix-blend-mode'] = 'normal';
+        var layer_atlas_de_riesgo_inundaciones_5 = new L.geoJson(json_atlas_de_riesgo_inundaciones_5, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_atlas_de_riesgo_inundaciones_5',
+            layerName: 'layer_atlas_de_riesgo_inundaciones_5',
+            pane: 'pane_atlas_de_riesgo_inundaciones_5',
+            onEachFeature: pop_atlas_de_riesgo_inundaciones_5,
+            style: style_atlas_de_riesgo_inundaciones_5_0,
+        });
+        bounds_group.addLayer(layer_atlas_de_riesgo_inundaciones_5);
+        map.addLayer(layer_atlas_de_riesgo_inundaciones_5);
+        function pop_tiraderos_clandestinos_al_cierre_de_2017_6(feature, layer) {
+            var popupContent = '<table>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['_id'] !== null ? autolinker.link(String(feature.properties['_id']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['id'] !== null ? autolinker.link(String(feature.properties['id']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['column_1'] !== null ? autolinker.link(String(feature.properties['column_1']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['fid'] !== null ? autolinker.link(String(feature.properties['fid']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['id_sedema'] !== null ? autolinker.link(String(feature.properties['id_sedema']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['no_alcaldi'] !== null ? autolinker.link(String(feature.properties['no_alcaldi']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['alcaldia'] !== null ? autolinker.link(String(feature.properties['alcaldia']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['direccion'] !== null ? autolinker.link(String(feature.properties['direccion']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['tipo_tirad'] !== null ? autolinker.link(String(feature.properties['tipo_tirad']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['calle'] !== null ? autolinker.link(String(feature.properties['calle']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['no_ext'] !== null ? autolinker.link(String(feature.properties['no_ext']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['no_int'] !== null ? autolinker.link(String(feature.properties['no_int']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['colonia'] !== null ? autolinker.link(String(feature.properties['colonia']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['entre_que'] !== null ? autolinker.link(String(feature.properties['entre_que']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['geo_point'] !== null ? autolinker.link(String(feature.properties['geo_point']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_tiraderos_clandestinos_al_cierre_de_2017_6_0() {
+            return {
+                pane: 'pane_tiraderos_clandestinos_al_cierre_de_2017_6',
+                radius: 4.0,
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(0,0,0,1.0)',
+                interactive: true,
+            }
+        }
+        map.createPane('pane_tiraderos_clandestinos_al_cierre_de_2017_6');
+        map.getPane('pane_tiraderos_clandestinos_al_cierre_de_2017_6').style.zIndex = 406;
+        map.getPane('pane_tiraderos_clandestinos_al_cierre_de_2017_6').style['mix-blend-mode'] = 'normal';
+        var layer_tiraderos_clandestinos_al_cierre_de_2017_6 = new L.geoJson(json_tiraderos_clandestinos_al_cierre_de_2017_6, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_tiraderos_clandestinos_al_cierre_de_2017_6',
+            layerName: 'layer_tiraderos_clandestinos_al_cierre_de_2017_6',
+            pane: 'pane_tiraderos_clandestinos_al_cierre_de_2017_6',
+            onEachFeature: pop_tiraderos_clandestinos_al_cierre_de_2017_6,
+            pointToLayer: function (feature, latlng) {
+                var context = {
+                    feature: feature,
+                    variables: {}
+                };
+                return L.circleMarker(latlng, style_tiraderos_clandestinos_al_cierre_de_2017_6_0(feature));
+            },
+        });
+        bounds_group.addLayer(layer_tiraderos_clandestinos_al_cierre_de_2017_6);
+        map.addLayer(layer_tiraderos_clandestinos_al_cierre_de_2017_6);
+        const url = {"Nominatim OSM": "https://nominatim.openstreetmap.org/search?format=geojson&addressdetails=1&",
+        "France BAN": "https://api-adresse.data.gouv.fr/search/?"}
+        var photonControl = L.control.photon({
+            url: url["Nominatim OSM"],
+            feedbackLabel: '',
+            position: 'topleft',
+            includePosition: true,
+            initial: true,
+            // resultsHandler: myHandler,
+        }).addTo(map);
+        photonControl._container.childNodes[0].style.borderRadius="10px"
+        // Create a variable to store the geoJSON data
+        var x = null;
+        // Create a variable to store the marker
+        var marker = null;
+        // Add an event listener to the Photon control to create a marker from the returned geoJSON data
+        var z = null;
+        photonControl.on('selected', function(e) {
+            console.log(photonControl.search.resultsContainer);
+            if (x != null) {
+                map.removeLayer(obj3.marker);
+                map.removeLayer(x);
+            }
+            obj2.gcd = e.choice;
+            x = L.geoJSON(obj2.gcd).addTo(map);
+            var label = typeof obj2.gcd.properties.label === 'undefined' ? obj2.gcd.properties.display_name : obj2.gcd.properties.label;
+            obj3.marker = L.marker(x.getLayers()[0].getLatLng()).bindPopup(label).addTo(map);
+            map.setView(x.getLayers()[0].getLatLng(), 17);
+            z = typeof e.choice.properties.label === 'undefined'? e.choice.properties.display_name : e.choice.properties.label;
+            console.log(e);
+            e.target.input.value = z;
+        });
+        var search = document.getElementsByClassName("leaflet-photon leaflet-control")[0];
+        search.classList.add("leaflet-control-search")
+        search.style.display = "flex";
+        search.style.backgroundColor="rgba(255,255,255,0.5)" 
+
+        // Create the new button element
+        var button = document.createElement("div");
+        button.id = "gcd-button-control";
+        button.className = "gcd-gl-btn fa fa-search search-button";
+
+        // Insert the button at the beginning of the search control
+        search.insertBefore(button, search.firstChild);
+        last = search.lastChild;
+        last.style.display = "none";
+        button.addEventListener("click", function (e) {
+            if (last.style.display === "none") {
+                last.style.display = "block";
+            } else {
+                last.style.display = "none";
+            }
+        });
+        var overlaysTree = [
+            {label: '<img src="legend/tiraderos_clandestinos_al_cierre_de_2017_6.png" /> tiraderos_clandestinos_al_cierre_de_2017', layer: layer_tiraderos_clandestinos_al_cierre_de_2017_6},
+            {label: 'atlas_de_riesgo_inundaciones<br /><table><tr><td style="text-align: center;"><img src="legend/atlas_de_riesgo_inundaciones_5_Alto0.png" /></td><td>Alto</td></tr><tr><td style="text-align: center;"><img src="legend/atlas_de_riesgo_inundaciones_5_Bajo1.png" /></td><td>Bajo</td></tr><tr><td style="text-align: center;"><img src="legend/atlas_de_riesgo_inundaciones_5_Medio2.png" /></td><td>Medio</td></tr><tr><td style="text-align: center;"><img src="legend/atlas_de_riesgo_inundaciones_5_MuyAlto3.png" /></td><td>Muy Alto</td></tr><tr><td style="text-align: center;"><img src="legend/atlas_de_riesgo_inundaciones_5_MuyBajo4.png" /></td><td>Muy Bajo</td></tr></table>', layer: layer_atlas_de_riesgo_inundaciones_5},
+            {label: "CDMX_Hill", layer: layer_CDMX_Hill_4},
+            {label: 'formas del relieve<br /><table><tr><td style="text-align: center;"><img src="legend/formasdelrelieve_3_Cuerpodeagua0.png" /></td><td>Cuerpo de agua</td></tr><tr><td style="text-align: center;"><img src="legend/formasdelrelieve_3_Llanura1.png" /></td><td>Llanura</td></tr><tr><td style="text-align: center;"><img src="legend/formasdelrelieve_3_Lomerío2.png" /></td><td>Lomerío</td></tr><tr><td style="text-align: center;"><img src="legend/formasdelrelieve_3_Meseta3.png" /></td><td>Meseta</td></tr><tr><td style="text-align: center;"><img src="legend/formasdelrelieve_3_Sierra4.png" /></td><td>Sierra</td></tr></table>', layer: layer_formasdelrelieve_3},
+            {label: 'Infraestructura física <br /><table><tr><td style="text-align: center;"><img src="legend/Infraestructurafsica_2_0160.png" /></td><td>0 - 1.6</td></tr><tr><td style="text-align: center;"><img src="legend/Infraestructurafsica_2_16321.png" /></td><td>1.6 - 3.2</td></tr><tr><td style="text-align: center;"><img src="legend/Infraestructurafsica_2_32622.png" /></td><td>3.2 - 6.2</td></tr><tr><td style="text-align: center;"><img src="legend/Infraestructurafsica_2_621193.png" /></td><td>6.2 - 11.9</td></tr><tr><td style="text-align: center;"><img src="legend/Infraestructurafsica_2_1193834.png" /></td><td>11.9 - 38.3</td></tr></table>', layer: layer_Infraestructurafsica_2},
+            {label: 'Infraestruc_agua_potable<br /><table><tr><td style="text-align: center;"><img src="legend/Infraestruc_agua_potable_1_00580.png" /></td><td>0 - 0.58</td></tr><tr><td style="text-align: center;"><img src="legend/Infraestruc_agua_potable_1_0581031.png" /></td><td>0.58 - 1.03</td></tr><tr><td style="text-align: center;"><img src="legend/Infraestruc_agua_potable_1_1031352.png" /></td><td>1.03 - 1.35</td></tr><tr><td style="text-align: center;"><img src="legend/Infraestruc_agua_potable_1_1351973.png" /></td><td>1.35 - 1.97</td></tr><tr><td style="text-align: center;"><img src="legend/Infraestruc_agua_potable_1_1971404.png" /></td><td>1.97 - 140</td></tr></table>', layer: layer_Infraestruc_agua_potable_1},
+            {label: "Google Hybrid", layer: layer_GoogleHybrid_0},]
+        var lay = L.control.layers.tree(null, overlaysTree,{
+            //namedToggle: true,
+            //selectorBack: false,
+            //closedSymbol: '&#8862; &#x1f5c0;',
+            //openedSymbol: '&#8863; &#x1f5c1;',
+            //collapseAll: 'Collapse all',
+            //expandAll: 'Expand all',
+            collapsed: true,
+        });
+        lay.addTo(map);
+        setBounds();
+        L.ImageOverlay.include({
+            getBounds: function () {
+                return this._bounds;
+            }
+        });
+        </script>
+    </body>
+</html>
